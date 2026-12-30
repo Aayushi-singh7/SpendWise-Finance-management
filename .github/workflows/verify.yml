@@ -1,0 +1,36 @@
+name: SpendWise
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npm run check
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e
+  deploy:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: verify
+    environment: production
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger hosting builds
+        env:
+          API_DEPLOY: ${{ secrets.RENDER_DEPLOY_HOOK }}
+          WEB_DEPLOY: ${{ secrets.VERCEL_DEPLOY_HOOK }}
+        run: |
+          test -n "$API_DEPLOY" && test -n "$WEB_DEPLOY" || exit 1
+          curl -fs -o /dev/null -X POST "$API_DEPLOY"
+          curl -fs -o /dev/null -X POST "$WEB_DEPLOY"
